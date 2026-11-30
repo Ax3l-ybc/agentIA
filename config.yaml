@@ -1,0 +1,67 @@
+# =====================================================================
+#  Réglages de « Parler à Claude Code »
+# =====================================================================
+#  Ouvrez ce fichier avec le Bloc-notes, modifiez les valeurs, enregistrez, puis relancez
+#  parler-claude. Gardez les apostrophes simples ' ' autour des textes.
+# =====================================================================
+
+# Jeton Hugging Face : la voix Phonon est en accès libre mais « protégé » (voir le README).
+# Inutile si la voix Phonon est déjà téléchargée sur ce PC (Directeur de mémoire, Meilleur collègue…).
+jeton_huggingface: ''
+
+# Phrase dite au démarrage, pour savoir que tout est prêt.
+salutation: 'Je t''écoute.'
+
+# --- Claude Code -----------------------------------------------------------
+claude:
+  # Ce que Claude Code peut faire sans vous demander (à la voix, personne ne clique sur
+  # « Autoriser » : le reste est refusé et Claude vous le dit) :
+  #   'lecture'       : il lit, cherche, explique ; il ne modifie rien. (conseillé pour commencer)
+  #   'modifications' : il peut aussi modifier et créer des fichiers du projet, mais ne lance
+  #                     pas de commandes (sauf celles de la liste ci-dessous).
+  #   'tout'          : il fait tout sans demander, commandes comprises. À vos risques.
+  # On peut aussi choisir au lancement : parler-claude --modifications
+  autorisation: 'lecture'
+  # Commandes qu'il peut lancer quand même, par exemple :
+  #   commandes_autorisees: ['Bash(npm test:*)', 'Bash(python -m pytest:*)']
+  # (git status, git diff, git log, git show et git branch sont toujours permis.)
+  commandes_autorisees: []
+  # Modèle : '' = celui de votre Claude Code. 'sonnet' ou 'haiku' répondent plus vite.
+  modele: ''
+  # Consignes supplémentaires pour Claude (facultatif), par exemple : 'Tutoie-moi.'
+  consignes_en_plus: ''
+  # Emplacement de Claude Code, seulement s'il n'est pas trouvé tout seul.
+  chemin: ''
+
+# --- L'écoute (Whisper, sur votre PC) -------------------------------------
+ecoute:
+  # 'small' : rapide. 'medium' : comprend mieux, mais plus lent. 'base' : pour les PC lents.
+  modele_whisper: 'small'
+  # Secondes de silence qui marquent la fin de votre phrase. Augmentez (1.3, 1.6…) si
+  # Claude vous coupe pendant que vous réfléchissez.
+  pause_fin_de_phrase_s: 1.0
+  # Mots que Whisper doit bien reconnaître (noms de votre projet, termes techniques).
+  vocabulaire: 'Claude Code, fichier, dossier, fonction, commit, branche, README, Python, JavaScript, test, bug'
+
+# --- La voix (Phonon, sur votre PC) ---------------------------------------
+voix:
+  modele: 'hf://gradium/phonon-40m-fr'
+  # Nom de la voix ('' = voix par défaut). La liste s'affiche au démarrage.
+  nom: ''
+  # Vitesse : 0 = normal, -0.2 = plus rapide, 0.2 = plus lent.
+  vitesse: 0.0
+
+# --- Le son -------------------------------------------------------------------
+son:
+  # '' = le micro et les écouteurs choisis dans Windows. Sinon, un morceau de leur nom
+  # (liste : parler-claude --lister-audio).
+  micro: ''
+  ecouteurs: ''
+  # true : le micro est coupé pendant que Claude parle (indispensable avec des haut-parleurs,
+  # sinon il s'entend lui-même). Appuyez sur Entrée pour le faire taire.
+  # false : avec un casque, vous pouvez lui couper la parole simplement en parlant.
+  couper_micro_quand_claude_parle: true
+  volume: 1.0
+
+# Port local utilisé entre Gradbot, la voix et Claude Code (un autre est choisi s'il est pris).
+port: 8770

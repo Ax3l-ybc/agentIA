@@ -1,0 +1,9 @@
+# Parler à Claude Code (installé par installer.bat)
+gradbot>=0.2.0
+faster-whisper>=1.1
+ptts>=0.6.0
+fastapi
+uvicorn[standard]
+pyyaml
+numpy
+sounddevice
