@@ -99,13 +99,17 @@ appel:
   duree_max_min: 25
 
 # --- Le bouton du socle (facultatif) ---------------------------------
-# Un bouton sous le combiné, branché sur le connecteur 40 broches de la Jetson
+# Un capteur sous le combiné, branché sur le connecteur 40 broches de la Jetson
 # (voir le README, « Le bouton du socle »). Testez-le avec : ./jetson/lancer.sh --test-bouton
 bouton:
   # true : soulever le combiné lance l'appel, le reposer le termine.
   # false : l'appel commence quand quelqu'un parle dans le combiné.
-  actif: false
+  actif: true
   # Numéro de la broche d'entrée sur le connecteur (numérotation de 1 à 40).
-  broche: 15
+  # 29 = GPIO01 ; le capteur relie cette broche à la masse (broche 39).
+  broche: 29
+  # Résistance interne de la broche : 'pull-up' (capteur relié à la masse, le cas ici),
+  # 'pull-down' (capteur relié au 3,3 V) ou 'aucune' (résistance externe sur la carte).
+  resistance_interne: 'pull-up'
   # Valeur lue quand le combiné est posé (0 ou 1) : le test du bouton vous l'indique.
   valeur_pose: 0

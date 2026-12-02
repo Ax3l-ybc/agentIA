@@ -172,7 +172,7 @@ async def principal(args) -> int:
     if args.test_bouton:
         from . import bouton
 
-        return await asyncio.to_thread(bouton.tester, r.bouton_broche, r.bouton_valeur_pose)
+        return await asyncio.to_thread(bouton.tester, r.bouton_broche, r.bouton_valeur_pose, 120, r.bouton_tirage)
 
     if args.test_audio:
         try:
@@ -237,7 +237,7 @@ async def suite(r, cerveau, serveur) -> int:
         from .bouton import BoutonSocle, ErreurBouton, ouvrir_broche
 
         try:
-            bouton = BoutonSocle(ouvrir_broche(r.bouton_broche), r.bouton_valeur_pose)
+            bouton = BoutonSocle(ouvrir_broche(r.bouton_broche, r.bouton_tirage), r.bouton_valeur_pose)
             bouton.demarrer()
             log.info("Bouton du socle : broche %d, combiné %s.", r.bouton_broche,
                      "décroché" if bouton.decroche else "posé")

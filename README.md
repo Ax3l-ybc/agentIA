@@ -138,34 +138,33 @@ aux lignes `entree:` et `sortie:`. Puis testez :
 
 ### Le bouton du socle (facultatif)
 
-Un micro-rupteur à languette, placé sous le combiné dans son socle : le poids du combiné
-appuie dessus. **Soulever le combiné lance l'appel, le reposer le termine** (la
-documentation est quand même écrite). Sans bouton, l'appel commence quand on parle.
+Un capteur (micro-rupteur à languette, contact…) placé sous le combiné dans son socle : le
+poids du combiné appuie dessus. **Soulever le combiné lance l'appel, le reposer le termine**
+(la documentation est quand même écrite). Sans bouton, l'appel commence quand on parle.
 
-**Matériel** : le micro-rupteur, une résistance de **10 kΩ** (marron-noir-orange) et
-3 câbles Dupont femelles (ceux des kits Arduino).
-
-**Branchement**, carte éteinte, sur le connecteur 40 broches de la Jetson. Les broches se
-comptent à partir de la broche 1, marquée d'un petit triangle ou d'un carré : les numéros
-impairs (1, 3, 5…) sont sur une rangée, les pairs (2, 4, 6…) sur l'autre.
+**Branchement**, carte éteinte, sur le connecteur 40 broches de la Jetson Orin Nano. Les
+broches se comptent à partir de la broche 1, marquée d'un petit triangle ou d'un carré : les
+numéros impairs (1, 3, 5…) sont sur une rangée, les pairs (2, 4, 6…) sur l'autre.
 
 ```
-broche 17 (3,3 V) ── résistance 10 kΩ ──┬── broche 15
-                                        │
-                           micro-rupteur : patte C (commun)
-                           micro-rupteur : patte NO (normalement ouvert)
-                                        │
-broche 14 (masse) ──────────────────────┘
+broche 29 (GPIO01) ──── capteur ──── broche 39 (masse)
 ```
 
-Autrement dit : la résistance relie les broches 17 et 15 ; le micro-rupteur relie les
-broches 15 et 14. Le micro-rupteur a souvent 3 pattes marquées **C**, **NO** et **NC** :
-prenez **C** et **NO**.
+Deux fils, **pas de résistance à ajouter** : AlloIA active la résistance interne de la broche
+(**pull-up**). Contact fermé, la broche lit 0 ; contact ouvert, le pull-up la ramène à 1.
+Avec un micro-rupteur à 3 pattes (**C**, **NO**, **NC**), prenez **C** et **NO**.
 
 > ⚠️ N'utilisez **jamais les broches 2 et 4** : elles sont en 5 V et peuvent abîmer la
 > carte. Tout ici est en 3,3 V.
 
-**Autoriser AlloIA à lire le bouton** (une seule fois) : relancez `./jetson/installer.sh`
+**Pourquoi un petit programme en plus** : sur Jetson, la bibliothèque des broches
+(Jetson.GPIO) ne sait pas activer le pull-up ; il se règle dans le registre de la broche, en
+administrateur. `./jetson/installer.sh` installe pour cela `/usr/local/sbin/alloia-pull-up`
+(qui n'accepte que les broches du connecteur, et seulement sur une Orin Nano / Orin NX), et
+autorise AlloIA à le lancer sans mot de passe. Le réglage s'efface à l'extinction : AlloIA le
+refait à chaque démarrage.
+
+**Installer** (une seule fois) : relancez `./jetson/installer.sh` (il ne retélécharge rien),
 puis **redémarrez la Jetson**.
 
 **Tester** :
@@ -174,19 +173,25 @@ puis **redémarrez la Jetson**.
 ./jetson/lancer.sh --test-bouton
 ```
 
-Posez et soulevez le combiné : le terminal doit afficher « combiné POSÉ » puis « combiné
-DÉCROCHÉ ». Si c'est à l'envers, mettez `valeur_pose: 1`. Si rien ne change, vérifiez les
-fils ; si tout est bon, lancez le même test avec `sudo .venv/bin/python -m alloia --test-bouton` :
-il dira si la broche doit être réglée sur la carte, et comment.
+Le terminal affiche d'abord « Broche 29 (PQ.05 GPIO01) : … pull-up, entrée… », puis l'état
+du combiné. Posez-le et soulevez-le : il doit afficher « combiné POSÉ » puis « combiné
+DÉCROCHÉ ». Si c'est à l'envers, mettez `valeur_pose: 1` dans `alloia.perso.yaml`. Si rien ne
+change, vérifiez les deux fils. Pour voir le réglage de la broche à tout moment :
+`sudo alloia-pull-up 29 --lire`.
 
-**Activer** : ajoutez dans `alloia.perso.yaml` :
+Les réglages sont dans la partie `bouton:` de `alloia.yaml` (le bouton est **actif**, sur la
+**broche 29**, avec **pull-up**). Pour une autre broche, ou une résistance externe
+(`resistance_interne: 'aucune'`), modifiez-les dans `alloia.perso.yaml`, par exemple :
 
 ```yaml
 bouton:
   actif: true
+  broche: 29
+  valeur_pose: 0
 ```
 
-Si le bouton est inutilisable au lancement, AlloIA le dit et revient au décroché à la voix.
+Pour revenir au décroché à la voix : `actif: false`. Si le bouton est inutilisable au
+lancement, AlloIA le dit et revient au décroché à la voix.
 
 ## Lancer AlloIA
 

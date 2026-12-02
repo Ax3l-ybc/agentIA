@@ -57,8 +57,9 @@ class Reglages:
     duree_max_min: float = 25.0
     # Bouton du socle (connecteur 40 broches de la Jetson) : soulever le combiné lance l'appel.
     bouton_actif: bool = False
-    bouton_broche: int = 15
+    bouton_broche: int = 29
     bouton_valeur_pose: int = 0
+    bouton_tirage: str = "haut"  # résistance interne : "haut" (pull-up), "bas" (pull-down), "aucun"
     port: int = 8765
 
 
@@ -88,6 +89,20 @@ def fusionner(base: dict, dessus: dict) -> dict:
         else:
             resultat[cle] = valeur
     return resultat
+
+
+def _tirage(valeur) -> str:
+    """« pull-up » (par défaut), « pull-down » ou « aucune »."""
+    v = str(valeur or "pull-up").strip().lower().replace("_", "-").replace(" ", "-")
+    if v in ("aucune", "aucun", "non", "false", "none", "externe"):
+        return "aucun"
+    if v in ("pull-down", "bas", "down"):
+        return "bas"
+    if v in ("pull-up", "haut", "up", "oui", "true"):
+        return "haut"
+    raise ErreurReglages(
+        f"bouton → resistance_interne : « {valeur} » inconnu. Choix : 'pull-up', 'pull-down' ou 'aucune'."
+    )
 
 
 def charger(fichier: pathlib.Path = FICHIER_CONFIG, perso: pathlib.Path | None = FICHIER_PERSO) -> Reglages:
@@ -147,6 +162,7 @@ def charger(fichier: pathlib.Path = FICHIER_CONFIG, perso: pathlib.Path | None =
         bouton_actif=b.get("actif") is True or str(b.get("actif")).lower() in ("oui", "true", "1"),
         bouton_broche=val(b, "broche", d.bouton_broche, int),
         bouton_valeur_pose=1 if str(b.get("valeur_pose", 0)).strip() == "1" else 0,
+        bouton_tirage=_tirage(b.get("resistance_interne")),
         port=val(brut, "port", d.port, int),
     )
     r.dossier_docs.mkdir(parents=True, exist_ok=True)

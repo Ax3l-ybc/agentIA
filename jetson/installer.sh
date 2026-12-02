@@ -67,13 +67,19 @@ for f in $FICHIERS_MODELE; do
 done
 ls -lh "$DOSSIER/modeles"
 
-etape 6 "Autorisations : vider le cache mémoire, lire le bouton du socle"
+etape 6 "Autorisations : vider le cache mémoire, lire le bouton du socle (pull-up)"
 # La puce graphique de la Jetson ne récupère pas la mémoire occupée par le cache des fichiers :
 # on le vide juste avant de charger le modèle. Seule cette petite commande est autorisée sans
 # mot de passe.
 printf '#!/bin/sh\nsync\necho 3 > /proc/sys/vm/drop_caches\n' | sudo tee /usr/local/sbin/alloia-vider-cache >/dev/null
 sudo chmod 755 /usr/local/sbin/alloia-vider-cache
-echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/alloia-vider-cache" | sudo tee /etc/sudoers.d/alloia >/dev/null
+# Résistance interne (pull-up) de la broche du bouton : Jetson.GPIO ne sait pas la régler, ce
+# petit programme écrit le registre de la broche (seulement les broches du connecteur 40 broches).
+sudo install -m 755 -o root -g root jetson/alloia-pull-up /usr/local/sbin/alloia-pull-up
+printf '%s\n' \
+    "$USER ALL=(root) NOPASSWD: /usr/local/sbin/alloia-vider-cache" \
+    "$USER ALL=(root) NOPASSWD: /usr/local/sbin/alloia-pull-up" \
+    | sudo tee /etc/sudoers.d/alloia >/dev/null
 sudo chmod 440 /etc/sudoers.d/alloia
 sudo visudo -cf /etc/sudoers.d/alloia
 

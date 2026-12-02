@@ -1,20 +1,22 @@
 """Bouton du socle : le combiné posé appuie dessus ; le soulever lance l'appel, le reposer l'arrête.
 
-Branchement conseillé sur le connecteur 40 broches de la Jetson (numérotation de la carte) :
+Branchement sur le connecteur 40 broches de la Jetson (numérotation de la carte), avec la
+résistance de rappel INTERNE de la broche (pull-up) : pas de résistance à ajouter.
 
-    broche 17 (3,3 V) ── résistance 10 kΩ ──┬── broche 15 (entrée)
-                                            │
-                                  bouton (contacts C et NO)
-                                            │
-    broche 14 (masse) ──────────────────────┘
+    broche 29 (GPIO01, entrée) ── capteur / bouton ── broche 39 (masse)
 
-Combiné posé : bouton fermé, la broche lit 0. Combiné soulevé : la broche lit 1.
+Contact fermé : la broche lit 0. Contact ouvert : le pull-up la ramène à 1.
+
+Sur Jetson, Jetson.GPIO ignore l'option « pull_up_down » : le pull-up se règle dans le
+registre de la broche, en administrateur. C'est le rôle de /usr/local/sbin/alloia-pull-up
+(installé par jetson/installer.sh, autorisé sans mot de passe), lancé à chaque démarrage.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import subprocess
 import threading
 import time
 import warnings
@@ -27,13 +29,40 @@ class ErreurBouton(RuntimeError):
     pass
 
 
+PULL_UP = "/usr/local/sbin/alloia-pull-up"
+TIRAGES = ("haut", "bas", "aucun")  # pull-up, pull-down, aucune résistance interne
+
 PAS_LE_DROIT = (
     "Pas le droit de lire les broches de la carte. Relancez ./jetson/installer.sh, puis "
     "redémarrez la Jetson (l'autorisation ne compte qu'après un redémarrage)."
 )
 
 
-def ouvrir_broche(broche: int) -> Callable[[], int]:
+def regler_tirage(broche: int, tirage: str = "haut") -> bool:
+    """Active la résistance interne de la broche (pull-up par défaut). Renvoie True si c'est fait."""
+    if tirage == "aucun":
+        return True
+    commande = [PULL_UP, str(broche), tirage]
+    try:
+        sortie = subprocess.run(["sudo", "-n", *commande], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        message = str(exc)
+    else:
+        if sortie.returncode == 0:
+            log.info("%s", sortie.stdout.strip())
+            return True
+        message = (sortie.stderr or sortie.stdout).strip()
+    nom = "pull-up" if tirage == "haut" else "pull-down"
+    log.warning(
+        "La résistance interne (%s) de la broche %d n'a pas pu être activée :\n  %s\n"
+        "Relancez ./jetson/installer.sh (il installe %s). Sans elle, la broche « flotte » et "
+        "le combiné peut sembler décroché ou raccroché au hasard (sauf avec une résistance "
+        "externe).", nom, broche, message or "erreur inconnue", PULL_UP,
+    )
+    return False
+
+
+def ouvrir_broche(broche: int, tirage: str = "haut") -> Callable[[], int]:
     """Prépare une broche du connecteur 40 broches en entrée ; renvoie une fonction qui la lit."""
     try:
         import Jetson.GPIO as GPIO  # noqa: N814
@@ -55,6 +84,9 @@ def ouvrir_broche(broche: int) -> Callable[[], int]:
         for a in avertissements:
             if "pinmux" in str(a.message) and "/dev/mem" not in str(a.message):
                 log.warning("Réglage de la broche %d sur la carte :%s", broche, a.message)
+        # Après la réservation de la broche : la résistance interne, réglée dans son registre.
+        regler_tirage(broche, tirage)
+        time.sleep(0.01)
         GPIO.input(broche)
     except PermissionError as exc:
         raise ErreurBouton(PAS_LE_DROIT) from exc
@@ -140,10 +172,10 @@ async def attendre_decroche_bouton(bouton: BoutonSocle, evenement_clavier: async
             pass
 
 
-def tester(broche: int, valeur_pose: int, duree_s: float = 120) -> int:
+def tester(broche: int, valeur_pose: int, duree_s: float = 120, tirage: str = "haut") -> int:
     """Affiche l'état du bouton à chaque changement (./jetson/lancer.sh --test-bouton)."""
     try:
-        lire = ouvrir_broche(broche)
+        lire = ouvrir_broche(broche, tirage)
     except ErreurBouton as exc:
         log.error("PROBLÈME DE BOUTON :\n%s", exc)
         return 1
@@ -168,10 +200,11 @@ def tester(broche: int, valeur_pose: int, duree_s: float = 120) -> int:
         pass
     if changements == 0:
         log.warning(
-            "La broche n'a jamais changé. Vérifiez les fils (broches 17, 15 et 14) et la résistance.\n"
+            "La broche n'a jamais changé. Vérifiez les fils (broche %d et masse, broche 39) et que "
+            "le pull-up a bien été activé (message plus haut).\n"
             "Si tout est bon, la broche n'est peut-être pas réglée en entrée sur la carte : relancez "
             "le test avec sudo pour le savoir :\n"
-            "    sudo .venv/bin/python -m alloia --test-bouton"
+            "    sudo .venv/bin/python -m alloia --test-bouton", broche
         )
     else:
         log.info("Le bouton fonctionne. Si « posé » et « décroché » sont inversés, mettez "

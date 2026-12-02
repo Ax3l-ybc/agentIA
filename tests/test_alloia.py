@@ -6,6 +6,7 @@ import asyncio
 import base64
 import datetime
 import json
+import pathlib
 import re
 
 import fastapi
@@ -304,11 +305,101 @@ def test_serveur_llamacpp_demarre_directement_en_tres_econome(tmp_path):
 
 def test_reglages_bouton(tmp_path):
     r = charger(perso=None)
-    assert r.bouton_actif is False and r.bouton_broche == 15 and r.bouton_valeur_pose == 0
+    assert r.bouton_actif is True and r.bouton_broche == 29 and r.bouton_valeur_pose == 0
+    assert r.bouton_tirage == "haut"  # pull-up : capteur entre la broche 29 et la masse
     perso = tmp_path / "perso.yaml"
-    perso.write_text("bouton:\n  actif: true\n  broche: 7\n  valeur_pose: 1\n", encoding="utf-8")
+    perso.write_text(
+        "bouton:\n  actif: false\n  broche: 7\n  valeur_pose: 1\n  resistance_interne: 'aucune'\n",
+        encoding="utf-8",
+    )
     r = charger(perso=perso)
-    assert r.bouton_actif is True and r.bouton_broche == 7 and r.bouton_valeur_pose == 1
+    assert r.bouton_actif is False and r.bouton_broche == 7 and r.bouton_valeur_pose == 1
+    assert r.bouton_tirage == "aucun"
+
+
+def test_reglage_resistance_interne():
+    from agent.reglages import ErreurReglages
+    from alloia.reglages import _tirage
+
+    assert _tirage(None) == _tirage("pull-up") == _tirage("Pull up") == "haut"
+    assert _tirage("pull-down") == "bas" and _tirage("aucune") == "aucun"
+    with pytest.raises(ErreurReglages):
+        _tirage("pull-gauche")
+
+
+def _module_pull_up():
+    import importlib.machinery
+    import importlib.util
+
+    chemin = str(pathlib.Path(__file__).resolve().parent.parent / "jetson" / "alloia-pull-up")
+    chargeur = importlib.machinery.SourceFileLoader("alloia_pull_up", chemin)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("alloia_pull_up", chargeur))
+    chargeur.exec_module(module)
+    return module
+
+
+def _fausse_memoire(tmp_path, valeur: int, adresse: int = 0x2430068):
+    mem = tmp_path / "mem"
+    with open(mem, "wb") as f:
+        f.truncate((adresse | 0xFFFF) + 1)  # fichier « creux » : rien n'est vraiment écrit
+        f.seek(adresse)
+        f.write(valeur.to_bytes(4, "little"))
+    carte = tmp_path / "compatible"
+    carte.write_bytes(b"nvidia,p3768-0000+p3767-0005-super\x00nvidia,p3767-0005\x00nvidia,tegra234\x00")
+    return mem, carte
+
+
+def _lire_memoire(mem, adresse: int = 0x2430068) -> int:
+    with open(mem, "rb") as f:
+        f.seek(adresse)
+        return int.from_bytes(f.read(4), "little")
+
+
+def test_pull_up_broche_29(tmp_path):
+    pu = _module_pull_up()
+    # Broche en GPIO, sortie active, résistance pull-down (valeur typique au démarrage).
+    mem, carte = _fausse_memoire(tmp_path, 0x00000004 | (1 << 12))
+    avant, apres = pu.regler(29, "haut", memoire=str(mem), carte=str(carte))
+    assert avant == 0x1004
+    assert (apres >> 2) & 0b11 == 2  # pull-up
+    assert apres & (1 << 6) and apres & (1 << 4)  # entrée, sortie coupée
+    assert not apres & (1 << 10)  # GPIO
+    assert apres & (1 << 12)  # les autres réglages sont gardés
+    assert _lire_memoire(mem) == apres
+    # Relancé : rien ne change.
+    assert pu.regler(29, "haut", memoire=str(mem), carte=str(carte)) == (apres, apres)
+    assert "pull-up" in pu.decrire(apres)
+
+
+def test_pull_up_refuse_ce_qui_est_risque(tmp_path):
+    pu = _module_pull_up()
+    mem, carte = _fausse_memoire(tmp_path, 0x00000080)  # registre verrouillé
+    with pytest.raises(pu.Erreur, match="verrouillé"):
+        pu.regler(29, "haut", memoire=str(mem), carte=str(carte))
+    with pytest.raises(pu.Erreur, match="inconnue"):
+        pu.regler(1, "haut", memoire=str(mem), carte=str(carte))  # broche 1 = 3,3 V
+    with pytest.raises(pu.Erreur, match="inconnu"):
+        pu.regler(29, "milieu", memoire=str(mem), carte=str(carte))
+    autre = tmp_path / "autre"
+    autre.write_bytes(b"nvidia,p3449-0000-b00+p3448-0000-b00\x00")  # Jetson Nano (ancienne)
+    with pytest.raises(pu.Erreur, match="Orin"):
+        pu.regler(29, "haut", memoire=str(mem), carte=str(autre))
+    assert _lire_memoire(mem) == 0x80  # rien n'a été écrit
+
+
+def test_pull_up_sans_autorisation(monkeypatch, caplog):
+    import subprocess
+
+    from alloia import bouton
+
+    def refus(*args, **kwargs):
+        return subprocess.CompletedProcess(args[0], 1, "", "sudo: a password is required")
+
+    monkeypatch.setattr(bouton.subprocess, "run", refus)
+    with caplog.at_level("WARNING"):
+        assert bouton.regler_tirage(29, "haut") is False
+    assert "installer.sh" in caplog.text and "pull-up" in caplog.text
+    assert bouton.regler_tirage(29, "aucun") is True
 
 
 def test_bouton_anti_rebond():

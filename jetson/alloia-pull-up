@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Active la résistance de rappel interne (pull-up) d'une broche du connecteur 40 broches.
+
+Sur Jetson, la bibliothèque Jetson.GPIO ignore l'option « pull_up_down » : la résistance
+interne se règle dans le registre PADCTL de la broche (« pinmux »), qu'il faut écrire en
+administrateur. C'est ce que fait ce petit programme, installé par jetson/installer.sh dans
+/usr/local/sbin, et que AlloIA peut lancer sans mot de passe (et rien d'autre).
+
+    sudo alloia-pull-up 29          # broche 29 en entrée, avec pull-up
+    sudo alloia-pull-up 29 bas      # pull-down
+    sudo alloia-pull-up 29 aucun    # sans résistance interne
+    sudo alloia-pull-up 29 --lire   # affiche le réglage actuel
+
+Le réglage dure jusqu'au prochain redémarrage : AlloIA le refait à chaque lancement.
+Seules les broches de la table ci-dessous sont acceptées, et seulement sur une Jetson Orin
+Nano ou Orin NX (module p3767), pour ne jamais écrire ailleurs dans la mémoire.
+
+Registre PADCTL (Tegra234) : bits 3:2 = résistance (0 aucune, 1 pull-down, 2 pull-up),
+bit 4 = sortie coupée (tristate), bit 6 = entrée activée, bit 7 = verrou, bit 10 = fonction
+spéciale (0 = GPIO).
+"""
+
+import mmap
+import os
+import sys
+
+# Broche du connecteur -> (adresse du registre PADCTL, nom du signal), Orin Nano / Orin NX.
+# (Données de Jetson.GPIO, gpio_pin_data.py, JETSON_ORIN_NX_PIN_DEFS.)
+BROCHES = {
+    7: (0x2448030, "PAC.06 GPIO09"),
+    11: (0x2430098, "PR.04 UART1_RTS"),
+    12: (0x2434088, "PH.07 I2S0_SCLK"),
+    13: (0x243D030, "PY.00 SPI1_SCK"),
+    15: (0x2440020, "PN.01 GPIO12"),
+    16: (0x243D020, "PY.04 SPI1_CS1"),
+    18: (0x243D010, "PY.03 SPI1_CS0"),
+    19: (0x243D040, "PZ.05 SPI0_MOSI"),
+    21: (0x243D018, "PZ.04 SPI0_MISO"),
+    22: (0x243D000, "PY.01 SPI1_MISO"),
+    23: (0x243D028, "PZ.03 SPI0_SCK"),
+    24: (0x243D008, "PZ.06 SPI0_CS0"),
+    26: (0x243D038, "PZ.07 SPI0_CS1"),
+    29: (0x2430068, "PQ.05 GPIO01"),
+    31: (0x2430070, "PQ.06 GPIO11"),
+    32: (0x2434080, "PG.06 GPIO07"),
+    33: (0x2434040, "PH.00 GPIO13"),
+    35: (0x24340A0, "PI.02 I2S0_FS"),
+    36: (0x2430090, "PR.05 UART1_CTS"),
+    37: (0x243D048, "PY.02 SPI1_MOSI"),
+    38: (0x2434098, "PI.01 I2S0_SDIN"),
+    40: (0x2434090, "PI.00 I2S0_SDOUT"),
+}
+
+TIRAGES = {"aucun": 0, "bas": 1, "haut": 2}
+NOMS = {0: "aucune résistance", 1: "pull-down", 2: "pull-up", 3: "réservé"}
+
+BIT_TRISTATE = 1 << 4
+BIT_ENTREE = 1 << 6
+BIT_VERROU = 1 << 7
+BIT_SFIO = 1 << 10
+MASQUE_TIRAGE = 0b11 << 2
+
+
+class Erreur(Exception):
+    pass
+
+
+def verifier_carte(fichier="/proc/device-tree/compatible"):
+    try:
+        with open(fichier, "rb") as f:
+            compatible = f.read().decode("ascii", "replace")
+    except OSError as exc:
+        raise Erreur(f"Impossible de reconnaître la carte ({exc}).")
+    if "p3767" not in compatible:
+        raise Erreur(
+            "Cette carte n'est pas une Jetson Orin Nano / Orin NX : par prudence, rien n'est écrit."
+        )
+
+
+def lire_registre(mem, adresse):
+    debut = adresse & ~(mmap.PAGESIZE - 1)
+    with mmap.mmap(mem, mmap.PAGESIZE, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=debut) as m:
+        return int.from_bytes(m[adresse - debut : adresse - debut + 4], "little")
+
+
+def ecrire_registre(mem, adresse, valeur):
+    debut = adresse & ~(mmap.PAGESIZE - 1)
+    with mmap.mmap(mem, mmap.PAGESIZE, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=debut) as m:
+        m[adresse - debut : adresse - debut + 4] = valeur.to_bytes(4, "little")
+
+
+def decrire(valeur):
+    return (
+        f"0x{valeur:08X} : {NOMS[(valeur & MASQUE_TIRAGE) >> 2]}, "
+        f"{'entrée' if valeur & BIT_ENTREE else 'pas en entrée'}, "
+        f"{'sortie coupée' if valeur & BIT_TRISTATE else 'sortie active'}, "
+        f"{'fonction spéciale' if valeur & BIT_SFIO else 'GPIO'}"
+        f"{', VERROUILLÉ' if valeur & BIT_VERROU else ''}"
+    )
+
+
+def nouvelle_valeur(valeur, tirage):
+    v = (valeur & ~MASQUE_TIRAGE) | (TIRAGES[tirage] << 2)
+    v |= BIT_ENTREE | BIT_TRISTATE  # entrée, sans pilote de sortie
+    v &= ~BIT_SFIO  # broche en GPIO
+    return v
+
+
+def regler(broche, tirage, memoire="/dev/mem", carte="/proc/device-tree/compatible"):
+    """Règle la broche ; renvoie (avant, après)."""
+    if broche not in BROCHES:
+        raise Erreur(f"Broche {broche} inconnue (broches possibles : {', '.join(map(str, BROCHES))}).")
+    if tirage not in TIRAGES and tirage != "--lire":
+        raise Erreur(f"Réglage « {tirage} » inconnu (choix : haut, bas, aucun, --lire).")
+    verifier_carte(carte)
+    adresse = BROCHES[broche][0]
+    mem = os.open(memoire, os.O_RDWR | os.O_SYNC)
+    try:
+        avant = lire_registre(mem, adresse)
+        if tirage == "--lire":
+            return avant, avant
+        if avant & BIT_VERROU:
+            raise Erreur(f"Le registre de la broche {broche} est verrouillé : {decrire(avant)}")
+        voulu = nouvelle_valeur(avant, tirage)
+        if voulu != avant:
+            ecrire_registre(mem, adresse, voulu)
+        apres = lire_registre(mem, adresse)
+    finally:
+        os.close(mem)
+    if apres != voulu:
+        raise Erreur(f"Le réglage n'a pas pris : {decrire(apres)}")
+    return avant, apres
+
+
+def main(args):
+    if not args or not args[0].isdigit():
+        print(__doc__)
+        return 2
+    broche, tirage = int(args[0]), (args[1] if len(args) > 1 else "haut")
+    try:
+        avant, apres = regler(broche, tirage)
+    except Erreur as exc:
+        print(f"alloia-pull-up : {exc}", file=sys.stderr)
+        return 1
+    except PermissionError:
+        print("alloia-pull-up : il faut lancer ce programme en administrateur (sudo).", file=sys.stderr)
+        return 1
+    nom = BROCHES[broche][1]
+    if tirage == "--lire":
+        print(f"Broche {broche} ({nom}) : {decrire(avant)}")
+    else:
+        print(f"Broche {broche} ({nom}) : {decrire(apres)}"
+              + ("" if apres != avant else " (déjà réglée)"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
