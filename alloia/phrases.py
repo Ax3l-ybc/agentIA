@@ -51,6 +51,12 @@ class DecoupeurPhrases:
         """Vrai si la personne est en train de dire une phrase."""
         return self.parle
 
+    def terminer(self) -> np.ndarray | None:
+        """La phrase interrompue (combiné reposé en pleine phrase), ou None s'il n'y en a pas."""
+        phrase = self._sans_silence() if self.parle and self.parole_s >= self.min_parole_s else None
+        self.blocs, self.parle, self.provisoire = [], False, False
+        return phrase
+
     def _sans_silence(self) -> np.ndarray:
         """La phrase sans son silence de fin (inutile au modèle, qui l'écouterait pour rien) :
         on n'en garde que 0,2 s. La phrase provisoire et la définitive sont donc identiques."""

@@ -51,12 +51,20 @@ Le micro est coupé pendant qu'AlloIA parle, pour qu'elle ne s'entende pas elle-
 
 Déroulement d'un appel :
 
-1. **En attente** : AlloIA écoute le micro. Dès qu'on parle (« Allô ? »), l'appel commence.
+1. **En attente** : avec le bouton du socle, l'appel commence **uniquement** quand on
+   décroche le combiné. Sans bouton, AlloIA écoute le micro et l'appel commence dès qu'on
+   parle (« Allô ? »).
 2. **L'appel** : « Allô ! Ici AlloIA… ». Une question à la fois.
-3. **La fin** : quand tout est raconté ou que la personne dit au revoir, AlloIA remercie et
-   raccroche. L'appel se termine aussi après une minute de silence, ou après 25 minutes.
+3. **La fin**, au choix :
+   - on **raccroche** : l'appel s'arrête net, même si AlloIA est en train de parler ou de
+     réfléchir (ce que le maker disait à ce moment-là est gardé pour la documentation) ;
+   - on dit **au revoir** : AlloIA remercie et raccroche de son côté ; il reste à reposer
+     le combiné avant l'appel suivant ;
+   - après une minute de silence, ou après 25 minutes.
 4. **La documentation** est rédigée dans `~/AlloIA/docs/`, par exemple
-   `2026-11-12_14h05_lampe-en-contreplaque.md`. Puis AlloIA se remet en attente.
+   `2026-11-12_14h05_lampe-en-contreplaque.md`, quelle que soit la façon dont l'appel s'est
+   terminé (s'il est trop court, moins de 15 mots du maker, il n'y en a pas). Puis AlloIA se
+   remet en attente.
 
 ---
 
@@ -139,8 +147,9 @@ aux lignes `entree:` et `sortie:`. Puis testez :
 ### Le bouton du socle (facultatif)
 
 Un capteur (micro-rupteur à languette, contact…) placé sous le combiné dans son socle : le
-poids du combiné appuie dessus. **Soulever le combiné lance l'appel, le reposer le termine**
-(la documentation est quand même écrite). Sans bouton, l'appel commence quand on parle.
+poids du combiné appuie dessus. **Soulever le combiné lance l'appel, le reposer le termine
+tout de suite** (la documentation est quand même écrite). Avec le bouton, seul le décroché
+lance un appel (ni la voix, ni la touche Entrée). Sans bouton, l'appel commence quand on parle.
 
 **Branchement**, carte éteinte, sur le connecteur 40 broches de la Jetson Orin Nano. Les
 broches se comptent à partir de la broche 1, marquée d'un petit triangle ou d'un carré : les
@@ -218,7 +227,8 @@ cd ~/AlloIA-code && ./jetson/lancer.sh
 AlloIA démarre llama.cpp (le cerveau est prêt en quelques dizaines de secondes). Quand le
 terminal affiche **« En attente d'un appel »**, décrochez et dites « Allô ? » (avec le bouton
 du socle : décrochez simplement, et raccrochez pour terminer).
-Pour les essais, la touche **Entrée** décroche et raccroche aussi. Pour arrêter : **Ctrl + C**
+Pour les essais, la touche **Entrée** termine l'appel en cours (et, sans bouton, décroche
+aussi). Pour arrêter : **Ctrl + C**
 (attendez « Documentation enregistrée » si un appel vient de se terminer).
 
 Pendant l'appel, le terminal affiche les temps de réponse :

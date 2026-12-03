@@ -89,12 +89,14 @@ def faux_ollama(journal: list):
     return app
 
 
-def faux_llamacpp(journal: list):
-    """Imite llama-server : /v1/chat/completions (SSE, audio en input_audio), transcription."""
+def faux_llamacpp(journal: list, lent_s: float = 0.0):
+    """Imite llama-server : /v1/chat/completions (SSE, audio en input_audio), transcription.
+    `lent_s` : la réponse à un message vocal met ce temps à commencer."""
     app = fastapi.FastAPI()
     transcriptions = list(TRANSCRIPTIONS)
 
-    def sse(deltas):
+    async def sse(deltas, attente=0.0):
+        await asyncio.sleep(attente)
         for d in deltas:
             yield "data: " + json.dumps({"choices": [{"index": 0, "delta": d}]}) + "\n\n"
         yield "data: [DONE]\n\n"
@@ -124,7 +126,7 @@ def faux_llamacpp(journal: list):
                       {"tool_calls": [{"index": 0, "function": {"name": "cher", "arguments": "{}"}}]}]
         else:
             deltas = [{"content": "Génial ! Quel réglage de laser as-tu utilisé ?"}]
-        return StreamingResponse(sse(deltas), media_type="text/event-stream")
+        return StreamingResponse(sse(deltas, lent_s if audio else 0.0), media_type="text/event-stream")
 
     @app.post("/slots/{espace}")
     async def memoire(espace: int, action: str, req: fastapi.Request):
@@ -163,6 +165,12 @@ def test_decoupeur_phrases():
     # Un bruit très bref n'est pas une phrase.
     d.reinitialiser()
     assert sum((d.ajouter(t) for t in [voix] * 2 + [silence] * 15), []) == []
+    # Combiné reposé en pleine phrase : on récupère ce qui a été dit.
+    d.reinitialiser()
+    assert not any(d.ajouter(t) for t in [silence] * 5 + [voix] * 20)
+    phrase = d.terminer()
+    assert phrase is not None and 1.4 <= len(phrase) / 16000 <= 2.1 and not d.en_cours
+    assert d.terminer() is None
 
 
 def test_wav_et_message_vocal():
@@ -435,7 +443,7 @@ def test_appel_termine_en_reposant_le_combine(tmp_path):
 
     journal: list = []
     port = port_libre()
-    faux = lancer_serveur(faux_llamacpp(journal), port)
+    faux = lancer_serveur(faux_llamacpp(journal, lent_s=20), port)  # cerveau très lent à répondre
     adresse = f"http://127.0.0.1:{port}"
     r = Reglages(dossier_docs=tmp_path / "docs", pause_s=0.8, fin_apres_silence_s=30)
     cerveau = CerveauLlamaCpp(adresse)
@@ -456,32 +464,40 @@ def test_appel_termine_en_reposant_le_combine(tmp_path):
             # … et le repose dès que sa phrase est partie au cerveau, pendant la réponse.
             while sum(1 for c in journal if c.get("stream")) < 2:
                 await asyncio.sleep(0.02)
+            await asyncio.sleep(0.3)
             niveau[0] = 0
+            repose[0] = asyncio.get_running_loop().time()
 
+        repose = [0.0]
         geste = asyncio.create_task(maker())
         try:
-            cause = await asyncio.wait_for(attendre_decroche_bouton(bouton, clavier), 5)
+            clavier.set()  # un vieil appui sur Entrée ne lance pas d'appel : seul le décroché compte
+            cause = await asyncio.wait_for(attendre_decroche_bouton(bouton), 5)
+            assert niveau[0] == 1
             appel = Appel(r, consignes, VoixSimulee(), detecteur_energie, cerveau)
-            t0 = asyncio.get_running_loop().time()
+            clavier.clear()
             conv = await asyncio.wait_for(appel.derouler(combine, clavier, bouton.evt_pose), 60)
-            duree = asyncio.get_running_loop().time() - t0
+            # Temps entre le combiné reposé et la fin de l'appel (réponse du cerveau coupée net).
+            delai = asyncio.get_running_loop().time() - repose[0]
         finally:
             geste.cancel()
             bouton.arreter()
             await combine.arreter()
-        return cause, conv, duree
+        return cause, conv, delai
 
     try:
-        cause, conv, duree = asyncio.run(scenario())
+        cause, conv, delai = asyncio.run(scenario())
     finally:
         faux.should_exit = True
 
     assert cause == "bouton"
     assert conv.raison_fin == "combiné raccroché"
-    assert duree < 25  # pas d'attente du silence prolongé (30 s)
+    assert delai < 3, delai  # sans attendre la réponse du cerveau (20 s) ni le silence (30 s)
     texte = conv.transcription()
-    # La phrase dite juste avant de raccrocher est gardée pour la documentation.
+    # La phrase dite juste avant de raccrocher est gardée pour la documentation, mais pas la
+    # réponse qu'AlloIA n'a jamais dite.
     assert "Maker : J'ai fabriqué une lampe" in texte
+    assert "Génial" not in texte and "à bientôt" not in texte
 
 
 def test_lecture_anticipee_identique_au_debut_de_l_appel(tmp_path):

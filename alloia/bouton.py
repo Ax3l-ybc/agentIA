@@ -162,14 +162,12 @@ class BoutonSocle:
         self._arret.set()
 
 
-async def attendre_decroche_bouton(bouton: BoutonSocle, evenement_clavier: asyncio.Event) -> str:
-    """Attend qu'on soulève le combiné (ou qu'on appuie sur Entrée). Renvoie la cause."""
+async def attendre_decroche_bouton(bouton: BoutonSocle) -> str:
+    """Attend qu'on soulève le combiné : c'est la seule façon de lancer un appel quand le
+    bouton est branché (ni la voix ni la touche Entrée). Renvoie la cause."""
     while True:
         if bouton.decroche:
             return "bouton"
-        if evenement_clavier.is_set():
-            evenement_clavier.clear()
-            return "clavier"
         try:
             await asyncio.wait_for(bouton.evt_decroche.wait(), timeout=0.2)
         except asyncio.TimeoutError:

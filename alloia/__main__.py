@@ -120,12 +120,13 @@ async def boucle_principale(r, combine, voix_agent, detecteur, cerveau, serveur=
             if bouton.decroche:
                 log.info("Le combiné n'est pas sur son socle : reposez-le pour être prêt.")
                 await bouton.evt_pose.wait()
-            log.info("=== En attente d'un appel : décrochez le combiné (ou appuyez sur Entrée). ===")
-            cause = await attendre_decroche_bouton(bouton, clavier)
+            log.info("=== En attente d'un appel : décrochez le combiné. ===")
+            cause = await attendre_decroche_bouton(bouton)
         else:
             log.info("=== En attente d'un appel : parlez dans le combiné (ou appuyez sur Entrée). ===")
             cause = await attendre_decroche(combine, detecteur, r.parole_pour_decrocher_s, clavier)
         log.info("Décroché (%s) : début de l'appel.", cause)
+        clavier.clear()  # un vieil appui sur Entrée ne doit pas couper ce nouvel appel
         # Seul un vrai décroché peut être terminé en reposant le combiné.
         raccroche = bouton.evt_pose if bouton is not None and cause == "bouton" else None
         if serveur is not None and not serveur.vivant():
@@ -150,7 +151,12 @@ async def boucle_principale(r, combine, voix_agent, detecteur, cerveau, serveur=
         )
         redactions.add(tache)
         tache.add_done_callback(redactions.discard)
-        await asyncio.sleep(2)  # le temps de reposer le combiné
+        if bouton is not None and bouton.decroche:
+            # Fini par un « au revoir » (ou un long silence) : comme au téléphone, il faut
+            # raccrocher avant de pouvoir être rappelé.
+            log.info("Appel terminé : reposez le combiné.")
+        else:
+            await asyncio.sleep(2)  # le temps de reposer le combiné
 
 
 async def principal(args) -> int:

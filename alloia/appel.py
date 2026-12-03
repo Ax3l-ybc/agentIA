@@ -259,19 +259,50 @@ class Appel:
         self.ouvertures: list[str] = []  # premier mot de chaque réponse d'AlloIA
         self.repetition = False  # AlloIA vient de reposer une question déjà posée
         self.raccroche: asyncio.Event | None = None  # combiné reposé sur le socle (bouton)
+        self._arrets: set[threading.Event] = set()  # réponses en cours de préparation
+
+    def combine_repose(self) -> bool:
+        return self.raccroche is not None and self.raccroche.is_set()
+
+    def couper_cerveau(self) -> None:
+        """Combiné reposé : coupe net toutes les réponses en préparation (personne ne les
+        entendra), pour que le cerveau soit libre tout de suite pour la retranscription et la doc."""
+        for arret in list(self._arrets):
+            if hasattr(self.cerveau, "interrompre"):
+                self.cerveau.interrompre(arret)
+            arret.set()
+
+    def garder_phrase(self, conv: Conversation, audio: np.ndarray) -> None:
+        """Garde pour la doc une phrase du maker à laquelle AlloIA ne répondra pas."""
+        echange = conv.ajouter("maker", "")
+        self._lancer_transcription(ollama_audio.wav_16k(audio), {"role": "user", "content": ""}, echange)
 
     # --------------------------------------------------------------- un tour
 
     async def tour(self, combine: Combine, conv: Conversation, audio: np.ndarray | None,
                    indication: str = "", fin_phrase: float | None = None,
                    feu_vert: asyncio.Event | None = None, arret: threading.Event | None = None) -> str:
+        arret = arret if arret is not None else threading.Event()
+        self._arrets.add(arret)
+        if self.combine_repose():
+            arret.set()  # déjà raccroché : on garde la phrase sans faire travailler le cerveau
+        try:
+            return await self._tour(combine, conv, audio, indication, fin_phrase, feu_vert, arret)
+        finally:
+            self._arrets.discard(arret)
+
+    async def _tour(self, combine: Combine, conv: Conversation, audio: np.ndarray | None,
+                    indication: str, fin_phrase: float | None, feu_vert: asyncio.Event | None,
+                    arret: threading.Event) -> str:
         """Envoie une phrase du maker (ou une indication) et dit la réponse.
 
         Envoi anticipé : avec `feu_vert`, la réponse est préparée mais rien n'est dit ni gardé
         tant que le feu n'est pas vert (la personne a vraiment fini sa phrase). Si elle reprend
-        la parole, la tâche est annulée et `arret` interrompt le cerveau.
+        la parole, la tâche est annulée et `arret` interrompt le cerveau. `arret` sert aussi
+        quand le combiné est reposé.
         """
-        await self._attendre_transcriptions(10)
+        if not self.combine_repose():
+            await self._attendre_transcriptions(10)
         if audio is not None:
             wav = ollama_audio.wav_16k(audio)
             consigne = CONSIGNE_VOCALE
@@ -295,10 +326,10 @@ class Appel:
 
         def produire():
             try:
-                options = {"arret": arret} if arret is not None and hasattr(self.cerveau, "interrompre") else {}
+                options = {"arret": arret} if hasattr(self.cerveau, "interrompre") else {}
                 for m in self.cerveau.discuter_en_flux(messages, OUTILS, **options):
-                    if arret is not None and arret.is_set():
-                        break  # envoi anticipé abandonné : on libère le cerveau
+                    if arret.is_set():
+                        break  # envoi anticipé abandonné ou combiné reposé : on libère le cerveau
                     boucle.call_soon_threadsafe(file.put_nowait, m)
             except Exception as exc:  # noqa: BLE001
                 boucle.call_soon_threadsafe(file.put_nowait, exc)
@@ -307,13 +338,15 @@ class Appel:
 
         threading.Thread(target=produire, daemon=True).start()
 
-        reponse, tampon, premiere = "", "", True
+        reponse, tampon, premiere, dit = "", "", True, ""
         premier_mot = premier_son = None
         while True:
             m = await file.get()
             if feu_vert is not None and not feu_vert.is_set():
                 await feu_vert.wait()  # rien n'est dit avant que la phrase soit vraiment finie
             if isinstance(m, Exception):
+                if self.combine_repose():
+                    break
                 log.error("Le cerveau n'a pas répondu : %s", m)
                 if self.reparer is not None and not reponse:
                     log.warning("Redémarrage du cerveau en mode plus économe…")
@@ -348,8 +381,8 @@ class Appel:
                     if i > 0:
                         phrases, tampon = [tampon[: i + 1]], tampon[i + 1 :].lstrip()
             for p in phrases:
-                if self.raccroche is not None and self.raccroche.is_set():
-                    continue  # combiné reposé : on finit la réponse en silence (pour la doc)
+                if self.combine_repose():
+                    continue  # combiné reposé : plus rien n'est dit
                 if premiere:
                     p = retirer_tic(p, self.ouvertures[-3:])
                 texte = _EMOJIS.sub("", nettoyer_pour_voix(p))
@@ -357,6 +390,7 @@ class Appel:
                     continue
                 premiere = False
                 delai = await self.voix.dire(texte, combine)
+                dit += texte + " "
                 if premier_son is None:
                     premier_son = time.monotonic()
                     total = premier_son - (fin_phrase if fin_phrase else debut)
@@ -364,6 +398,8 @@ class Appel:
             if m is None:
                 break
 
+        if self.combine_repose():
+            reponse = dit.strip()  # la doc ne garde que ce que le maker a vraiment entendu
         reponse = retirer_tic(_EMOJIS.sub("", reponse).strip(), self.ouvertures[-3:])
         if reponse:
             self.ouvertures.append(mot_d_ouverture(reponse))
@@ -376,7 +412,8 @@ class Appel:
         if audio is not None:
             echange = conv.ajouter("maker", "")
             self._lancer_transcription(wav, message_maker, echange)
-        conv.ajouter("alloia", reponse)
+        if reponse or not self.combine_repose():
+            conv.ajouter("alloia", reponse)
         if _AU_REVOIR.search(reponse):  # AlloIA a dit au revoir : on raccroche après sa phrase
             self.raccrocher = True
         question = derniere_question(reponse)
@@ -494,6 +531,7 @@ class Appel:
         async def surveiller_socle():
             await raccroche.wait()
             log.info("Combiné reposé : fin de l'appel.")
+            self.couper_cerveau()
             combine.vider_haut_parleur()  # la voix s'arrête net
 
         accueil_fini = asyncio.Event()
@@ -501,7 +539,7 @@ class Appel:
         socle = asyncio.create_task(surveiller_socle()) if raccroche is not None else None
         try:
             await self.tour(combine, conv, None, DECROCHE)
-            while combine.agent_parle():  # on écoute à nouveau une fois la salutation dite
+            while combine.agent_parle() and not self.combine_repose():  # on écoute après la salutation
                 await asyncio.sleep(0.05)
             accueil_fini.set()
             relances = 0
@@ -511,6 +549,24 @@ class Appel:
                     genre, audio, fin_phrase = await asyncio.wait_for(phrases.get(), timeout=0.25)
                 except asyncio.TimeoutError:
                     genre, audio = None, None
+                if self.combine_repose():
+                    # Combiné reposé : l'appel s'arrête tout de suite. Ce que le maker était en
+                    # train de dire est gardé pour la doc (sans réponse d'AlloIA).
+                    conv.raison_fin = "combiné raccroché"
+                    morceaux = [audio] if genre == "phrase" else []
+                    while not phrases.empty():
+                        g, suite, _ = phrases.get_nowait()
+                        if g == "phrase":
+                            morceaux.append(suite)
+                    reste = decoupeur.terminer()
+                    if reste is not None:
+                        morceaux.append(reste)
+                    elif not morceaux and anticipe[0] is not None:
+                        morceaux.append(anticipe[0][3])
+                    abandonner_anticipe()
+                    if morceaux:
+                        self.garder_phrase(conv, np.concatenate(morceaux))
+                    break
                 if genre == "provisoire":
                     # La personne s'est peut-être arrêtée : on prépare déjà la réponse.
                     abandonner_anticipe()
@@ -535,14 +591,6 @@ class Appel:
                         continue
                     tache.cancel()
                 maintenant = time.monotonic()
-                if raccroche is not None and raccroche.is_set():
-                    conv.raison_fin = "combiné raccroché"
-                    if anticipe[0] is not None:  # sa dernière phrase est gardée pour la doc
-                        tache, feu, _, _ = anticipe[0]
-                        anticipe[0] = None
-                        feu.set()
-                        await tache
-                    break
                 if combine.agent_parle():
                     derniere_activite = maintenant
                 if audio is not None:
