@@ -5,10 +5,9 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
+import re
 
 import yaml
-
-from agent.reglages import ErreurReglages, reparer_apostrophes
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 FICHIER_CONFIG = RACINE / "alloia.yaml"
@@ -16,6 +15,25 @@ FICHIER_CONFIG = RACINE / "alloia.yaml"
 DOSSIER_ALLOIA = pathlib.Path(os.path.expanduser("~/AlloIA"))
 # Réglages personnels (jeton, carte son…) : jamais modifiés par les mises à jour (git pull).
 FICHIER_PERSO = RACINE / "alloia.perso.yaml"
+
+
+class ErreurReglages(Exception):
+    """Erreur de configuration, avec un message lisible par un non-codeur."""
+
+
+_LIGNE_APOSTROPHES = re.compile(r"^(\s*[\w-]+:\s*)'(.*)'(\s*(?:#.*)?)$")
+
+
+def reparer_apostrophes(texte: str) -> str:
+    """Double les apostrophes à l'intérieur des valeurs écrites 'comme ceci'."""
+    lignes = []
+    for ligne in texte.splitlines():
+        m = _LIGNE_APOSTROPHES.match(ligne)
+        if m and "'" in m.group(2):
+            interieur = m.group(2).replace("''", "'").replace("'", "''")
+            ligne = f"{m.group(1)}'{interieur}'{m.group(3)}"
+        lignes.append(ligne)
+    return "\n".join(lignes)
 
 
 @dataclasses.dataclass

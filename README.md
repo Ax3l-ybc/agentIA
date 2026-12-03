@@ -341,13 +341,13 @@ alloia/
   appel.py             un appel : tours de parole, relances, fin d'appel, transcription
   cerveau.py           le cerveau qui écoute : llama.cpp (lancé par AlloIA) ou Ollama
   ollama_audio.py      Ollama : conversation avec audio, transcription, synthèse vocale
+  ollama.py            Ollama : vérification, téléchargement des modèles, discussion
   phrases.py           découpe du micro en phrases (Silero)
   voix.py              voix Phonon ou Ollama
   audio.py             le combiné : carte son USB (ou simulé pour les tests)
   bouton.py            bouton du socle (broche de la Jetson) : décroché / raccroché
   doc.py               rédaction et enregistrement de la documentation
   reglages.py          lecture des réglages
-agent/                 briques partagées avec le directeur de mémoire (Phonon, Ollama…)
 jetson/                installation, lancement, reprise des réglages
 tests/                 tests automatiques (combiné simulé, faux llama.cpp et faux Ollama)
 ```

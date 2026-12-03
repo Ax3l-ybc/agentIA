@@ -6,13 +6,19 @@ import datetime
 import logging
 import pathlib
 import re
+import unicodedata
 
-from agent import ollama
-from agent.consignes import slug
-
+from . import ollama
 from .appel import Conversation
 
 log = logging.getLogger("alloia.doc")
+
+def slug(texte: str) -> str:
+    texte = unicodedata.normalize("NFKD", texte)
+    texte = "".join(c for c in texte if not unicodedata.combining(c)).lower()
+    texte = re.sub(r"[^a-z0-9]+", "-", texte).strip("-")
+    return texte[:50] or "projet"
+
 
 MOTS_MINIMUM = 15  # en dessous, le maker n'a pas raconté de projet
 

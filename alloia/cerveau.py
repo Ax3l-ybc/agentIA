@@ -69,7 +69,7 @@ class CerveauOllama:
         return ollama_audio.transcrire(self.adresse, self.modele, wav)
 
     def rediger(self, messages: list[dict]) -> str:
-        from agent import ollama
+        from . import ollama
 
         return ollama.discuter(self.adresse, self.modele, messages, self.contexte, self.reflexion)
 

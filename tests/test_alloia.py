@@ -8,6 +8,9 @@ import datetime
 import json
 import pathlib
 import re
+import socket
+import threading
+import time
 
 import fastapi
 import numpy as np
@@ -15,12 +18,31 @@ import pytest
 from fastapi.responses import StreamingResponse
 
 from alloia import doc, ollama_audio
-from alloia.cerveau import CerveauLlamaCpp, CerveauOllama
 from alloia.appel import Appel, Conversation, attendre_decroche
+from alloia.cerveau import CerveauLlamaCpp, CerveauOllama
 from alloia.phrases import DecoupeurPhrases
 from alloia.reglages import RACINE, Reglages, charger, fusionner
 from alloia.voix import VoixSimulee
-from tests.test_agent import lancer_serveur, port_libre
+
+
+def port_libre() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def lancer_serveur(app, port):
+    import uvicorn
+
+    serveur = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    fil = threading.Thread(target=serveur.run, daemon=True)
+    fil.start()
+    for _ in range(100):
+        if serveur.started:
+            return serveur
+        time.sleep(0.05)
+    raise RuntimeError("serveur non démarré")
+
 
 TRANSCRIPTIONS = [
     "J'ai fabriqué une lampe en contreplaqué de 3 mm à la découpe laser.",
@@ -326,8 +348,7 @@ def test_reglages_bouton(tmp_path):
 
 
 def test_reglage_resistance_interne():
-    from agent.reglages import ErreurReglages
-    from alloia.reglages import _tirage
+    from alloia.reglages import ErreurReglages, _tirage
 
     assert _tirage(None) == _tirage("pull-up") == _tirage("Pull up") == "haut"
     assert _tirage("pull-down") == "bas" and _tirage("aucune") == "aucun"

@@ -4,15 +4,76 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
+from collections.abc import Iterator
 
 import numpy as np
 
-from agent.moteurs import Reechantillonneur
-
 from . import ollama_audio
+from .phrases import Reechantillonneur
 
 log = logging.getLogger("alloia.voix")
+
+
+_FIN_PHRASE = re.compile(r"([.!?…;:])(\s+)")
+_A_NETTOYER = re.compile(r"[*_#`>|~]|\[\[|\]\]")
+
+
+def nettoyer_pour_voix(texte: str) -> str:
+    texte = _A_NETTOYER.sub(" ", texte)
+    return re.sub(r"\s+", " ", texte).strip()
+
+
+def couper_phrases(tampon: str, premiere: bool) -> tuple[list[str], str]:
+    """Sépare les phrases complètes du reste du texte en attente."""
+    phrases = []
+    while True:
+        m = _FIN_PHRASE.search(tampon)
+        if not m:
+            break
+        phrases.append(tampon[: m.end(1)])
+        tampon = tampon[m.end() :]
+    # Phrase très longue sans ponctuation forte : on coupe à une virgule.
+    seuil = 60 if premiere and not phrases else 220
+    if len(tampon) > seuil and "," in tampon[20:]:
+        i = tampon.rindex(",")
+        phrases.append(tampon[: i + 1])
+        tampon = tampon[i + 1 :].lstrip()
+    return phrases, tampon
+
+
+class MoteurVoix:
+    """Phonon (Gradium) en local via le paquet `ptts`."""
+
+    def __init__(self, modele: str, voix: str = "", vitesse: float = 0.0, materiel: str = "auto"):
+        import ptts
+
+        log.info("Chargement de la voix Phonon (%s)…", modele)
+        kwargs = {}
+        # Phonon est minuscule : le processeur suffit. On utilise la carte
+        # graphique seulement si ptts a été compilé pour elle.
+        if materiel in ("cuda", "auto") and "cuda" in ptts.available_devices():
+            kwargs["device"] = "cuda"
+        conditions = {"duration_delta": vitesse} if vitesse else None
+        self.tts = ptts.TTS(modele, lang="fr", conditions=conditions, **kwargs)
+        self.voix = voix or None
+        self.taux = int(self.tts.sample_rate)
+        self.verrou = threading.Lock()
+        log.info("Voix prête (%s Hz). Voix disponibles : %s", self.taux, ", ".join(self.tts.voices))
+        if self.voix:
+            log.info("Voix choisie : %s", self.voix)
+
+    def parler(self, texte: str, arret: threading.Event) -> Iterator[np.ndarray]:
+        """Produit l'audio (float32, à self.taux Hz) morceau par morceau."""
+        with self.verrou:
+            if arret.is_set():
+                return
+            with self.tts.stream(texte, voice=self.voix) as flux:
+                for morceau in flux:
+                    if arret.is_set():
+                        break
+                    yield np.asarray(morceau, dtype=np.float32).reshape(-1)
 
 
 class Voix:
@@ -55,8 +116,6 @@ class Voix:
 
 class VoixPhonon(Voix):
     def __init__(self, modele: str, nom: str = "", vitesse: float = 0.0):
-        from agent.moteurs import MoteurVoix
-
         self.moteur = MoteurVoix(modele, nom, vitesse)
         self.taux = self.moteur.taux
 

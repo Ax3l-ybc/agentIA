@@ -11,9 +11,7 @@ import time
 import urllib.error
 import urllib.request
 
-log = logging.getLogger("agent.ollama")
-
-NOM_MODELE_AGENT = "directeur-memoire"
+log = logging.getLogger("alloia.ollama")
 
 
 class ErreurOllama(Exception):
@@ -97,46 +95,6 @@ def telecharger(adresse: str, modele: str) -> None:
                             "  … cerveau : %s %% (%.1f / %.1f Go)", pourcent, fait / 1e9, total / 1e9
                         )
                         derniers[cle] = pourcent
-
-
-def preparer(
-    adresse: str,
-    modele: str,
-    contexte: int,
-    nom: str = NOM_MODELE_AGENT,
-    temperature: float = 0.6,
-) -> str:
-    """Télécharge le modèle si besoin et crée une variante à grand contexte.
-
-    Renvoie le nom du modèle à utiliser.
-    """
-    log.info("Vérification d'Ollama…")
-    verifier(adresse)
-    telecharger(adresse, modele)
-    # Variante du modèle avec une mémoire de travail suffisante pour les notes.
-    log.info("Préparation du cerveau « %s »…", nom)
-    try:
-        with _requete(
-            adresse,
-            "/api/create",
-            {
-                "model": nom,
-                "from": modele,
-                "parameters": {"num_ctx": contexte, "temperature": temperature},
-                "stream": False,
-            },
-            delai=300,
-        ) as r:
-            r.read()
-        return nom
-    except (urllib.error.URLError, OSError) as exc:
-        log.warning(
-            "Impossible de créer la variante « %s » (%s). Utilisation directe de %s.",
-            nom,
-            exc,
-            modele,
-        )
-        return modele
 
 
 def precharger(adresse: str, modele: str, contexte: int | None = None) -> None:

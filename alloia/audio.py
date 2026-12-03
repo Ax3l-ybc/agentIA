@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from agent.moteurs import Reechantillonneur
+from .phrases import Reechantillonneur
 
 log = logging.getLogger("alloia.audio")
 

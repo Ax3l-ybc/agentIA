@@ -19,7 +19,7 @@ from typing import Iterator
 
 import numpy as np
 
-from agent import ollama as ollama_base
+from . import ollama as ollama_base
 
 log = logging.getLogger("alloia.ollama")
 

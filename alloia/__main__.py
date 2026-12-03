@@ -54,9 +54,7 @@ def preparer_cerveau(r):
 
 def preparer_ollama(r) -> None:
     """Vérifie Ollama, sa version et le modèle ; le télécharge et le charge en mémoire."""
-    from agent import ollama
-
-    from . import ollama_audio
+    from . import ollama, ollama_audio
 
     ollama.verifier(r.ollama_adresse)
     version = ollama_audio.version(r.ollama_adresse)
@@ -83,7 +81,7 @@ def preparer_voix(r):
     from . import ollama_audio, voix
 
     if r.voix_moteur == "ollama":
-        from agent import ollama
+        from . import ollama
 
         ollama.telecharger(r.ollama_adresse, r.voix_ollama_modele)
         if "speech" not in ollama_audio.capacites(r.ollama_adresse, r.voix_ollama_modele):
@@ -160,12 +158,9 @@ async def boucle_principale(r, combine, voix_agent, detecteur, cerveau, serveur=
 
 
 async def principal(args) -> int:
-    from agent import ollama
-    from agent.reglages import ErreurReglages
-
-    from . import audio
+    from . import audio, ollama
     from .phrases import detecteur_silero
-    from .reglages import charger
+    from .reglages import ErreurReglages, charger
 
     try:
         r = charger()
@@ -204,9 +199,7 @@ async def principal(args) -> int:
 
 
 async def suite(r, cerveau, serveur) -> int:
-    from agent import ollama
-
-    from . import audio
+    from . import audio, ollama
     from .phrases import detecteur_silero
 
     log.info("Étape 2/3 : la voix et le détecteur de parole.")

@@ -6,18 +6,70 @@ envoyé tel quel au modèle, qui l'écoute directement.
 
 from __future__ import annotations
 
-import numpy as np
+import pathlib
 
-from agent.moteurs import Reechantillonneur
+import numpy as np
 
 TAUX = 16000
 BLOC = 512  # 32 ms, taille attendue par Silero
 
 
 def detecteur_silero():
-    from agent.moteurs import _DetecteurSilero
+    return DetecteurSilero()
 
-    return _DetecteurSilero()
+
+class DetecteurSilero:
+    """Détecteur de parole Silero (fourni avec faster-whisper), utilisé en continu."""
+
+    def __init__(self):
+        import onnxruntime
+        from faster_whisper.utils import get_assets_path
+
+        options = onnxruntime.SessionOptions()
+        options.inter_op_num_threads = 1
+        options.intra_op_num_threads = 1
+        options.log_severity_level = 4
+        self.session = onnxruntime.InferenceSession(
+            str(pathlib.Path(get_assets_path()) / "silero_vad_v6.onnx"),
+            providers=["CPUExecutionProvider"],
+            sess_options=options,
+        )
+        self.reinitialiser()
+
+    def reinitialiser(self) -> None:
+        self.h = np.zeros((1, 1, 128), dtype=np.float32)
+        self.c = np.zeros((1, 1, 128), dtype=np.float32)
+        self.contexte = np.zeros(64, dtype=np.float32)
+
+    def __call__(self, bloc: np.ndarray) -> float:
+        entree = np.concatenate([self.contexte, bloc.astype(np.float32)])[None, :]
+        sortie, self.h, self.c = self.session.run(None, {"input": entree, "h": self.h, "c": self.c})
+        self.contexte = bloc[-64:].astype(np.float32)
+        return float(np.asarray(sortie).reshape(-1)[0])
+
+
+class Reechantillonneur:
+    """Rééchantillonnage linéaire continu (sans clic entre deux morceaux)."""
+
+    def __init__(self, taux_entree: int, taux_sortie: int):
+        self.pas_ = taux_entree / taux_sortie
+        self.position = 0.0  # position du prochain échantillon de sortie
+        self.precedent = np.zeros(0, dtype=np.float32)
+
+    def __call__(self, x: np.ndarray) -> np.ndarray:
+        if self.pas_ == 1.0:
+            return x.astype(np.float32)
+        tampon = np.concatenate([self.precedent, x.astype(np.float32)])
+        if len(tampon) < 2:
+            self.precedent = tampon
+            return np.zeros(0, dtype=np.float32)
+        positions = np.arange(self.position, len(tampon) - 1, self.pas_)
+        sortie = np.interp(positions, np.arange(len(tampon)), tampon).astype(np.float32)
+        suivante = self.position + len(positions) * self.pas_
+        garde = int(np.floor(suivante))
+        self.precedent = tampon[garde:]
+        self.position = suivante - garde
+        return sortie
 
 
 class DecoupeurPhrases:

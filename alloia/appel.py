@@ -21,8 +21,8 @@ import time
 
 import numpy as np
 
-from agent.serveur_voix import couper_phrases, nettoyer_pour_voix
-from agent.moteurs import Reechantillonneur
+from .voix import couper_phrases, nettoyer_pour_voix
+from .phrases import Reechantillonneur
 
 from . import ollama_audio
 from .audio import Combine
