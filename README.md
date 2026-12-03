@@ -146,20 +146,36 @@ poids du combiné appuie dessus. **Soulever le combiné lance l'appel, le repose
 broches se comptent à partir de la broche 1, marquée d'un petit triangle ou d'un carré : les
 numéros impairs (1, 3, 5…) sont sur une rangée, les pairs (2, 4, 6…) sur l'autre.
 
+**Matériel** : le micro-rupteur, une résistance de **10 kΩ** (marron-noir-orange ; une
+4,7 kΩ jaune-violet-rouge convient aussi) et 3 câbles Dupont femelles.
+
 ```
-broche 29 (GPIO01) ──── capteur ──── broche 39 (masse)
+broche 17 (3,3 V) ───[ résistance 10 kΩ ]───┐
+                                            │
+broche 29 (GPIO01) ─────────────────────────●───── patte NO ┐
+                                                            │ micro-rupteur
+broche 39 (masse)  ──────────────────────────────── patte C ┘
 ```
 
-Deux fils, **pas de résistance à ajouter** : AlloIA active la résistance interne de la broche
-(**pull-up**). Contact fermé, la broche lit 0 ; contact ouvert, le pull-up la ramène à 1.
-Avec un micro-rupteur à 3 pattes (**C**, **NO**, **NC**), prenez **C** et **NO**.
+Les trois broches sont sur la rangée des impairs : la 17 est la 9e, la 29 la 15e, la 39 la
+dernière. Le point **●** réunit la résistance, le fil de la broche 29 et la patte NO : le plus
+simple est de souder une patte de la résistance directement sur la patte NO, à côté du fil
+de la broche 29, et un fil vers la broche 17 sur l'autre patte (une résistance n'a pas de
+sens). Avec un micro-rupteur à 3 pattes (**C**, **NO**, **NC**), prenez **C** et **NO**.
+
+Combiné posé : NO fermé, la broche 29 est reliée à la masse et lit 0 (veille). Combiné
+soulevé : NO ouvert, la résistance la remonte au 3,3 V, elle lit 1 (appel).
+
+**La résistance est indispensable** sur la carte de développement Orin Nano : la résistance
+interne de la puce (pull-up), qu'AlloIA active aussi, ne suffit pas à remonter la broche du
+connecteur (essai fait : sans résistance, la broche reste à 0).
 
 > ⚠️ N'utilisez **jamais les broches 2 et 4** : elles sont en 5 V et peuvent abîmer la
 > carte. Tout ici est en 3,3 V.
 
-**Pourquoi un petit programme en plus** : sur Jetson, la bibliothèque des broches
-(Jetson.GPIO) ne sait pas activer le pull-up ; il se règle dans le registre de la broche, en
-administrateur. `./jetson/installer.sh` installe pour cela `/usr/local/sbin/alloia-pull-up`
+**Le petit programme `alloia-pull-up`** : sur Jetson, la bibliothèque des broches
+(Jetson.GPIO) ne sait pas activer le pull-up interne ; il se règle dans le registre de la
+broche, en administrateur. AlloIA l'active en plus de la résistance (sans gêne). `./jetson/installer.sh` installe pour cela `/usr/local/sbin/alloia-pull-up`
 (qui n'accepte que les broches du connecteur, et seulement sur une Orin Nano / Orin NX), et
 autorise AlloIA à le lancer sans mot de passe. Le réglage s'efface à l'extinction : AlloIA le
 refait à chaque démarrage.

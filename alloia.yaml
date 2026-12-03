@@ -106,9 +106,10 @@ bouton:
   # false : l'appel commence quand quelqu'un parle dans le combiné.
   actif: true
   # Numéro de la broche d'entrée sur le connecteur (numérotation de 1 à 40).
-  # 29 = GPIO01 ; le capteur relie cette broche à la masse (broche 39).
+  # 29 = GPIO01 ; le capteur relie cette broche à la masse (broche 39), et une résistance
+  # de 10 kΩ la relie au 3,3 V (broche 17) : voir le README.
   broche: 29
-  # Résistance interne de la broche : 'pull-up' (capteur relié à la masse, le cas ici),
+  # Résistance interne de la broche, en renfort : 'pull-up' (capteur relié à la masse, le cas ici),
   # 'pull-down' (capteur relié au 3,3 V) ou 'aucune' (résistance externe sur la carte).
   resistance_interne: 'pull-up'
   # Valeur lue quand le combiné est posé (0 ou 1) : le test du bouton vous l'indique.

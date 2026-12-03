@@ -1,15 +1,19 @@
 """Bouton du socle : le combiné posé appuie dessus ; le soulever lance l'appel, le reposer l'arrête.
 
-Branchement sur le connecteur 40 broches de la Jetson (numérotation de la carte), avec la
-résistance de rappel INTERNE de la broche (pull-up) : pas de résistance à ajouter.
+Branchement sur le connecteur 40 broches de la Jetson (numérotation de la carte) :
 
-    broche 29 (GPIO01, entrée) ── capteur / bouton ── broche 39 (masse)
+    broche 17 (3,3 V) ── résistance 10 kΩ ──┐
+    broche 29 (GPIO01, entrée) ─────────────┴── patte NO ┐ micro-rupteur
+    broche 39 (masse) ────────────────────────── patte C ┘
 
-Contact fermé : la broche lit 0. Contact ouvert : le pull-up la ramène à 1.
+Contact fermé (combiné posé) : la broche lit 0. Contact ouvert : la résistance la ramène à 1.
 
-Sur Jetson, Jetson.GPIO ignore l'option « pull_up_down » : le pull-up se règle dans le
-registre de la broche, en administrateur. C'est le rôle de /usr/local/sbin/alloia-pull-up
-(installé par jetson/installer.sh, autorisé sans mot de passe), lancé à chaque démarrage.
+La résistance externe est indispensable sur la carte de développement Orin Nano : la
+résistance interne de la puce (pull-up) ne suffit pas à remonter la broche du connecteur
+(essai réel : sans résistance, la broche reste à 0). AlloIA active quand même le pull-up
+interne, en renfort : Jetson.GPIO ignore l'option « pull_up_down », il se règle dans le
+registre de la broche, en administrateur, avec /usr/local/sbin/alloia-pull-up (installé
+par jetson/installer.sh, autorisé sans mot de passe), à chaque démarrage.
 """
 
 from __future__ import annotations
@@ -200,8 +204,9 @@ def tester(broche: int, valeur_pose: int, duree_s: float = 120, tirage: str = "h
         pass
     if changements == 0:
         log.warning(
-            "La broche n'a jamais changé. Vérifiez les fils (broche %d et masse, broche 39) et que "
-            "le pull-up a bien été activé (message plus haut).\n"
+            "La broche n'a jamais changé. Vérifiez les fils (broche %d, masse sur la broche 39) et "
+            "la résistance de 10 kΩ vers le 3,3 V (broche 17) : sur l'Orin Nano, la broche reste "
+            "à 0 sans elle, même avec le pull-up interne (voir le README).\n"
             "Si tout est bon, la broche n'est peut-être pas réglée en entrée sur la carte : relancez "
             "le test avec sudo pour le savoir :\n"
             "    sudo .venv/bin/python -m alloia --test-bouton", broche
